@@ -20,7 +20,9 @@ Menu on the extension icon (texts in English or German, following the browser's 
 - **SEND:** sends this tab's video to the TV; press again to bring it back. Without a video, SEND opens the TV window with its placeholder.
 - **CLEAR:** ends all output; press again to close the TV window.
 - **AUTO:** automatic mode, off by default. When it is on, a video started on allowed websites (default: youtube.com) goes to the TV by itself, and the TV follows the active tab.
-- **OPT:** settings, such as the target display, the websites for automatic mode, parallel display and waiting times.
+- **PIP:** shows this tab's video in the browser's picture-in-picture on this screen (also for copy-protected videos); press again to end it.
+
+Settings, such as the target display, the websites for automatic mode, parallel display and waiting times: right-click the extension icon → Options.
 
 If the TV is disconnected, the video returns to the page, paused.
 

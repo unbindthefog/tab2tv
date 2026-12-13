@@ -11,8 +11,8 @@
   "keySendTip": {
     "message": "Video dieses Tabs auf den TV / zurückholen"
   },
-  "keyOptTip": {
-    "message": "Einstellungen"
+  "keyPipTip": {
+    "message": "Video dieses Tabs als Bild-in-Bild / beenden"
   },
   "keyAutoTip": {
     "message": "Automatik an/aus"

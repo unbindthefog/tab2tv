@@ -20,7 +20,9 @@ Menü am Erweiterungssymbol (Texte auf Deutsch oder Englisch, je nach Spracheins
 - **SEND:** schickt das Video dieses Tabs auf den TV, erneut drücken holt es zurück. Ohne Video öffnet SEND das TV-Fenster mit dem Platzhalter.
 - **CLEAR:** beendet alle Ausgaben, erneut drücken schließt das TV-Fenster.
 - **AUTO:** Automatik, standardmäßig aus. Wenn sie an ist, geht auf freigegebenen Websites (Standard: youtube.com) ein gestartetes Video von selbst auf den TV, und der TV folgt dem aktiven Tab.
-- **OPT:** Einstellungen, etwa Zielbildschirm, Websites der Automatik, Paralleldarstellung und Wartezeiten.
+- **PIP:** zeigt das Video dieses Tabs im Bild-in-Bild des Browsers auf diesem Bildschirm (auch bei kopiergeschützten Videos), erneut drücken beendet es.
+
+Einstellungen, etwa Zielbildschirm, Websites der Automatik, Paralleldarstellung und Wartezeiten: Rechtsklick auf das Erweiterungssymbol → Optionen.
 
 Wird der TV getrennt, kehrt das Video pausiert in die Seite zurück.
 

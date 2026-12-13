@@ -448,7 +448,31 @@
       reason: autoRejectReason(v) };
   });
 
-  chrome.runtime.onMessage.addListener(msg => {
+  // PIP key in the popup: the browser's own picture-in-picture for this frame's video, on this
+  // screen (works with DRM too). The popup's probe gave the page the user activation it needs.
+  async function togglePip() {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+      return { ok: true, on: false };
+    }
+    // A moved video already sits in a picture-in-picture window on the TV; Chromium has only one.
+    if (session?.moved) return { ok: false, code: 'N/A' };
+    const v = session?.video || pickMainVideo();
+    if (!v) return { ok: false, code: 'NO VIDEO' };
+    try {
+      await v.requestPictureInPicture();
+      return { ok: true, on: true };
+    } catch (e) {
+      log('picture-in-picture refused', e);
+      return { ok: false, code: 'N/A' };
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === 'pip') {
+      togglePip().then(sendResponse, () => sendResponse({ ok: false }));
+      return true;
+    }
     if (msg.type === 'start') {
       startTv(pickMainVideo());
     } else if (msg.type === 'stop') {

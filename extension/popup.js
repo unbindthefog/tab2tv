@@ -1,5 +1,6 @@
 // Popup of the toolbar icon: keys SEND (this tab to TV / back; message 'toggleTab'), CLEAR (close
-// all TV windows), AUTO (automatic mode), OPT (options). Above them a status line with the video
+// all TV windows), AUTO (automatic mode), PIP (the browser's picture-in-picture for this tab's video;
+// the settings are in the icon's context menu). Above them a status line with the video
 // title; state is shown in the keys' lamp lines; a problem appears in red in the lamp of the key that
 // was pressed.
 const $ = id => document.getElementById(id);
@@ -11,6 +12,8 @@ const testTabId = +new URLSearchParams(location.search).get('tabId') || null;
 let tab = null;
 let autoMode = false;
 let onTv = false;
+let pipOn = false;        // a video of this tab is in picture-in-picture (see showStatus)
+let anyVideo = false;     // the tab has a video at all, sendable or not (PIP works for any)
 let videoFound = false;   // the tab has a video SEND can send (see showStatus)
 let busy = false;   // a button action is running
 let problem = null; // { key, code }: short code (e.g. NO VIDEO) under the key that failed, until the next click
@@ -51,6 +54,14 @@ async function render() {
   if (problem?.key === 'closeAll') setLamp('clearLamp', problem.code, 'off');
   else setLamp('clearLamp', open ? String(open) : tvWindowOpen ? 'IDLE' : '', 'info');
 
+  // PIP: ON while a video of this tab is in picture-in-picture; usable with a video or to end it.
+  // Not while a moved video is on the TV (any tab): Chromium has only one picture-in-picture
+  // window, a new one would take that video off the TV.
+  const movedOnTv = Object.values(state.sessions).some(s => s.moved);
+  $('pip').disabled = busy || (!anyVideo && !pipOn) || (movedOnTv && !pipOn);
+  if (problem?.key === 'pip') setLamp('pipLamp', problem.code, 'off');
+  else setLamp('pipLamp', pipOn ? 'ON' : '', 'on');
+
   if (problem?.key === 'auto') setLamp('autoLamp', problem.code, 'off');
   else setLamp('autoLamp', autoMode ? 'ON' : 'OFF', autoMode ? 'on' : 'off');
 }
@@ -65,7 +76,7 @@ function runAction(key, probe, action) {
   if (busy) return;
   busy = true;
   problem = null;
-  $('auto').disabled = $('tabToggle').disabled = $('closeAll').disabled = true;
+  $('auto').disabled = $('tabToggle').disabled = $('closeAll').disabled = $('pip').disabled = true;
   probe.then(action)
     .catch(() => FAILED)
     .then(async result => {
@@ -116,9 +127,26 @@ $('closeAll').addEventListener('click', () => {
   });
 });
 
-$('options').addEventListener('click', () => {
-  chrome.runtime.openOptionsPage();
-  if (!testTabId) window.close();
+$('pip').addEventListener('click', () => {
+  if (!tab || busy) return;
+  // Probe right within the click: it gives the page the user activation picture-in-picture needs
+  // (see tab2tvProbeFrames). The frame already in picture-in-picture ends it, else the best video starts.
+  const probe = chrome.scripting.executeScript({
+    target: { tabId: tab.id, allFrames: true },
+    func: () => ({ score: globalThis.tab2tvCandidateScore?.() ?? 0, pip: !!document.pictureInPictureElement }),
+  }).catch(() => null);
+  runAction('pip', probe, async results => {
+    if (unsupported(results)) return 'N/A';
+    // As in the status line: the frame whose video is on the TV comes before the best-scored one.
+    const { sessions } = await chrome.storage.session.get({ sessions: {} });
+    const session = sessions[tab.id];
+    const pick = results.find(r => r.result?.pip)
+      || (session && results.find(r => r.frameId === (session.frameId ?? 0)))
+      || results.filter(r => r.result?.score > 0).sort((a, b) => b.result.score - a.result.score)[0];
+    if (!pick) return 'NO VIDEO';
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'pip' }, { frameId: pick.frameId }).catch(() => null);
+    return res?.ok ? 'close' : res?.code || FAILED;
+  });
 });
 
 // Status line: the video SEND would send, or the one already on the TV, with a dot for how it gets
@@ -144,15 +172,17 @@ async function showStatus() {
     chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       func: () => ({ score: globalThis.tab2tvCandidateScore?.() ?? 0, title: globalThis.tab2tvVideoTitle?.() ?? null,
-        copyable: globalThis.tab2tvCopyable?.() ?? true }),
+        copyable: globalThis.tab2tvCopyable?.() ?? true, pip: !!document.pictureInPictureElement }),
     }).catch(() => null),
     chrome.storage.session.get({ sessions: {} }),
   ]);
+  pipOn = !!results?.some(r => r.result?.pip);
   const session = sessions[tab.id];
   const pick = session
     ? results?.find(r => r.frameId === (session.frameId ?? 0))
     : results?.filter(r => r.result?.score > 0).sort((a, b) => b.result.score - a.result.score)[0];
-  if (!pick) return;
+  if (!pick) { if (pipOn && !busy) render(); return; }
+  anyVideo = true;
   const title = pick.result?.title || (pick.frameId === 0 ? tab.title : '') || host;
   const copyable = pick.result?.copyable;
   const kind = copyable === null ? '' : copyable === false ? 'move' : 'copy';
