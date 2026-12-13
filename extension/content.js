@@ -468,6 +468,31 @@
     }
   }
 
+  // Picture-in-picture follows the playing video: on reels and shorts the next clip is a new
+  // <video>, and the window would keep showing the old one. While this frame has the window, a
+  // video that starts playing takes it over if it shows more of itself than the window's video
+  // (or that one is paused or over): when swiping, the next clip starts while the old one is
+  // still partly on screen; preloaded neighbours off screen and a small muted preview next to a
+  // playing video don't qualify. With a window open, the switch needs no user activation
+  // (Picture-in-Picture spec), so scrolling or a remote can drive it. Not handled: videos in
+  // shadow roots (play isn't composed), and with SEND's copy on the TV the window may follow a
+  // video the TV doesn't.
+  function visibleArea(v) {
+    const r = v.getBoundingClientRect();
+    return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0))
+      * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+  }
+  document.addEventListener('play', async e => {
+    const v = e.target;
+    if (!alive() || !(v instanceof HTMLVideoElement)) return;
+    // play fires on play(); a fresh source may have no metadata yet, and the switch needs it.
+    await waitForMetadata(v, 1500);
+    const current = document.pictureInPictureElement;
+    if (!current || current === v || v.paused || visibleArea(v) === 0) return;
+    if (!(current.paused || current.ended || visibleArea(v) > visibleArea(current))) return;
+    v.requestPictureInPicture().catch(err => log('picture-in-picture follow refused', err));
+  }, true);
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'pip') {
       togglePip().then(sendResponse, () => sendResponse({ ok: false }));
