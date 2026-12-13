@@ -38,4 +38,4 @@ Im Bild-in-Bild-Fenster bleibt oben auf dem TV eine schmale Titelleiste des Brow
 
 ## Lizenz
 
-MIT, siehe `LICENSE`. Ausgenommen ist die Schrift Tiny5 in `extension/fonts/tiny5/`, sie steht unter der SIL Open Font License 1.1.
+MIT, siehe `LICENSE`.

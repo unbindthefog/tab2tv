@@ -470,10 +470,13 @@
 
   // Picture-in-picture follows the playing video: on reels and shorts the next clip is a new
   // <video>, and the window would keep showing the old one. While this frame has the window, a
-  // video that starts playing takes it over if it shows more of itself than the window's video
-  // (or that one is paused or over): when swiping, the next clip starts while the old one is
-  // still partly on screen; preloaded neighbours off screen and a small muted preview next to a
-  // playing video don't qualify. With a window open, the switch needs no user activation
+  // video that starts playing takes it over:
+  // - while the window's video plays on screen, only one showing more of itself (when swiping,
+  //   the next clip starts while the old one is still partly on screen);
+  // - once it is paused, over or scrolled away, only a prominent one: audible or filling an eighth
+  //   of the viewport. A muted hover preview or feed autoplay doesn't take the window while the
+  //   user reads comments below a video in picture-in-picture.
+  // Preloaded neighbours off screen never qualify. With a window open, the switch needs no user activation
   // (Picture-in-Picture spec), so scrolling or a remote can drive it. Not handled: videos in
   // shadow roots (play isn't composed), and with SEND's copy on the TV the window may follow a
   // video the TV doesn't.
@@ -489,7 +492,12 @@
     await waitForMetadata(v, 1500);
     const current = document.pictureInPictureElement;
     if (!current || current === v || v.paused || visibleArea(v) === 0) return;
-    if (!(current.paused || current.ended || visibleArea(v) > visibleArea(current))) return;
+    const currentShown = visibleArea(current);
+    const prominent = (!v.muted && v.volume > 0) || visibleArea(v) >= innerWidth * innerHeight / 8;
+    const takeOver = !current.paused && !current.ended && currentShown > 0
+      ? visibleArea(v) > currentShown
+      : prominent;
+    if (!takeOver) return;
     v.requestPictureInPicture().catch(err => log('picture-in-picture follow refused', err));
   }, true);
 

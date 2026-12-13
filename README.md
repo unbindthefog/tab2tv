@@ -38,4 +38,4 @@ In the picture-in-picture window, a narrow browser title bar stays visible at th
 
 ## License
 
-MIT, see `LICENSE`. Excepted is the font Tiny5 in `extension/fonts/tiny5/`, which is under the SIL Open Font License 1.1.
+MIT, see `LICENSE`.
