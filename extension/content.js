@@ -448,24 +448,118 @@
       reason: autoRejectReason(v) };
   });
 
-  // PIP key in the popup: the browser's own picture-in-picture for this frame's video, on this
-  // screen (works with DRM too). The popup's probe gave the page the user activation it needs.
-  async function togglePip() {
+  // PIP key in the popup: this frame's video in a small window on this screen. The popup's probe
+  // gave the page the user activation it needs. Two kinds of window:
+  // - a Document Picture-in-Picture window with a copy of the picture (see openPipWindow): the only
+  //   one whose size can be chosen. For the top-level frame and videos that can be copied;
+  // - else (embedded players, DRM, no CORS) the browser's own video picture-in-picture. Chromium
+  //   always opens it at a fifth of the screen's height, and nothing can resize it but the user.
+  let pipWindow = null;   // { win, video, show(video), close() }
+  globalThis.tab2tvPipOn = () => !!(pipWindow || document.pictureInPictureElement);
+
+  async function togglePip(workArea) {
+    if (pipWindow) {
+      pipWindow.close();
+      return { ok: true, on: false };
+    }
     if (document.pictureInPictureElement) {
       await document.exitPictureInPicture();
       return { ok: true, on: false };
     }
     // A moved video already sits in a picture-in-picture window on the TV; Chromium has only one.
-    if (session?.moved) return { ok: false, code: 'N/A' };
+    if (session?.moved || starting) return { ok: false, code: 'N/A' };
     const v = session?.video || pickMainVideo();
     if (!v) return { ok: false, code: 'NO VIDEO' };
+    if (v.disablePictureInPicture) return { ok: false, code: 'BLOCKED' };
     try {
+      if (workArea && window.top === window && 'documentPictureInPicture' in window) {
+        const { stream } = capture(v);
+        if (stream) {
+          await openPipWindow(v, stream, workArea);
+          return { ok: true, on: true };
+        }
+      }
       await v.requestPictureInPicture();
       return { ok: true, on: true };
     } catch (e) {
       log('picture-in-picture refused', e);
-      return { ok: false, code: 'N/A' };
+      // NotAllowedError: no (or no longer a) user activation; InvalidStateError: no metadata yet.
+      const code = { NotAllowedError: 'RETRY', InvalidStateError: 'LOADING' }[e?.name] || 'N/A';
+      return { ok: false, code };
     }
+  }
+
+  // The original stays in the page, with its sound and controls; the window shows a muted copy.
+  // A click or the space bar in the window plays/pauses the original.
+  async function openPipWindow(video, stream, workArea) {
+    const stopStream = s => s?.getTracks().forEach(t => t.stop());
+    let win;
+    starting = true;
+    try {
+      win = await documentPictureInPicture.requestWindow(
+        tab2tvPipSize(workArea, video.videoWidth / video.videoHeight));
+    } catch (e) {
+      stopStream(stream);
+      throw e;
+    } finally {
+      starting = false;
+    }
+    const d = win.document;
+    d.title = 'tab2tv';
+    const style = d.createElement('style');
+    style.textContent = `
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas, video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }`;
+    d.head.append(style);
+    // A copy has no picture until the original plays: a still of it lies underneath.
+    const still = d.createElement('canvas');
+    const copy = d.createElement('video');
+    copy.muted = copy.autoplay = copy.playsInline = true;
+    d.body.append(still, copy);
+
+    const attach = (v, s) => {
+      stopStream(copy.srcObject);
+      still.width = v.videoWidth;
+      still.height = v.videoHeight;
+      try { if (still.width) still.getContext('2d').drawImage(v, 0, 0); } catch (e) { log('no still', e); }
+      copy.srcObject = s;
+      copy.play().catch(() => {});
+    };
+    // A new source on the same element (e.g. next YouTube video) ends the copy's tracks.
+    const onLoaded = () => {
+      const { stream: s } = capture(me.video);
+      if (s) attach(me.video, s); else me.close();
+    };
+    const me = {
+      win, video,
+      // Another video of the page takes the window over; false if it can't be copied.
+      show(v) {
+        const { stream: s } = capture(v);
+        if (!s) return false;
+        me.video.removeEventListener('loadeddata', onLoaded);
+        me.video = v;
+        v.addEventListener('loadeddata', onLoaded);
+        attach(v, s);
+        return true;
+      },
+      close() {
+        if (pipWindow === me) pipWindow = null;
+        clearInterval(watch);
+        me.video.removeEventListener('loadeddata', onLoaded);
+        stopStream(copy.srcObject);
+        if (!win.closed) win.close();
+      },
+    };
+    video.addEventListener('loadeddata', onLoaded);
+    const playPause = () => { if (me.video.paused) me.video.play().catch(() => {}); else me.video.pause(); };
+    d.addEventListener('click', playPause);
+    d.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); playPause(); } });
+    win.addEventListener('pagehide', () => me.close());
+    // As the browser's own window does: gone with its video. Also after an extension update, when
+    // the new instance doesn't know this window.
+    const watch = setInterval(() => { if (win.closed || !me.video.isConnected || !alive()) me.close(); }, 1000);
+    pipWindow = me;
+    attach(video, stream);
   }
 
   // Picture-in-picture follows the playing video: on reels and shorts the next clip is a new
@@ -490,7 +584,7 @@
     if (!alive() || !(v instanceof HTMLVideoElement)) return;
     // play fires on play(); a fresh source may have no metadata yet, and the switch needs it.
     await waitForMetadata(v, 1500);
-    const current = document.pictureInPictureElement;
+    const current = pipWindow?.video || document.pictureInPictureElement;
     if (!current || current === v || v.paused || visibleArea(v) === 0) return;
     const currentShown = visibleArea(current);
     const prominent = (!v.muted && v.volume > 0) || visibleArea(v) >= innerWidth * innerHeight / 8;
@@ -498,12 +592,16 @@
       ? visibleArea(v) > currentShown
       : prominent;
     if (!takeOver) return;
+    if (pipWindow) {
+      if (!pipWindow.show(v)) log('picture-in-picture follow: video can\'t be copied');
+      return;
+    }
     v.requestPictureInPicture().catch(err => log('picture-in-picture follow refused', err));
   }, true);
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'pip') {
-      togglePip().then(sendResponse, () => sendResponse({ ok: false }));
+      togglePip(msg.workArea).then(sendResponse, () => sendResponse({ ok: false }));
       return true;
     }
     if (msg.type === 'start') {

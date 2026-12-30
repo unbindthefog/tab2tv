@@ -133,8 +133,9 @@ $('pip').addEventListener('click', () => {
   // (see tab2tvProbeFrames). The frame already in picture-in-picture ends it, else the best video starts.
   const probe = chrome.scripting.executeScript({
     target: { tabId: tab.id, allFrames: true },
-    func: () => ({ score: globalThis.tab2tvCandidateScore?.() ?? 0, pip: !!document.pictureInPictureElement }),
+    func: () => ({ score: globalThis.tab2tvCandidateScore?.() ?? 0, pip: !!globalThis.tab2tvPipOn?.() }),
   }).catch(() => null);
+  const area = tabWorkArea().catch(() => null);   // null: the browser's own window
   runAction('pip', probe, async results => {
     if (unsupported(results)) return 'N/A';
     // As in the status line: the frame whose video is on the TV comes before the best-scored one.
@@ -144,10 +145,20 @@ $('pip').addEventListener('click', () => {
       || (session && results.find(r => r.frameId === (session.frameId ?? 0)))
       || results.filter(r => r.result?.score > 0).sort((a, b) => b.result.score - a.result.score)[0];
     if (!pick) return 'NO VIDEO';
-    const res = await chrome.tabs.sendMessage(tab.id, { type: 'pip' }, { frameId: pick.frameId }).catch(() => null);
-    return res?.ok ? 'close' : res?.code || FAILED;
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'pip', workArea: await area }, { frameId: pick.frameId }).catch(() => null);
+    if (!res?.ok) return res?.code || FAILED;
+    if (testTabId) pipOn = res.on;   // the popup stays open in tests
+    return 'close';
   });
 });
+
+// Usable area of the display the tab's window is on (the page can't know it: Brave fakes screen.*).
+async function tabWorkArea() {
+  const [w, displays] = await Promise.all([chrome.windows.get(tab.windowId), chrome.system.display.getInfo()]);
+  const x = w.left + w.width / 2, y = w.top + w.height / 2;
+  const on = displays.find(({ bounds: b }) => x >= b.left && x < b.left + b.width && y >= b.top && y < b.top + b.height);
+  return (on || displays.find(d => d.isPrimary) || displays[0]).workArea;
+}
 
 // Status line: the video SEND would send, or the one already on the TV, with a dot for how it gets
 // there (green: copied, yellow: moved into a picture-in-picture window, grey: no video, or one that
@@ -172,7 +183,7 @@ async function showStatus() {
     chrome.scripting.executeScript({
       target: { tabId: tab.id, allFrames: true },
       func: () => ({ score: globalThis.tab2tvCandidateScore?.() ?? 0, title: globalThis.tab2tvVideoTitle?.() ?? null,
-        copyable: globalThis.tab2tvCopyable?.() ?? true, pip: !!document.pictureInPictureElement }),
+        pip: !!globalThis.tab2tvPipOn?.() }),
     }).catch(() => null),
     chrome.storage.session.get({ sessions: {} }),
   ]);
@@ -184,7 +195,11 @@ async function showStatus() {
   if (!pick) { if (pipOn && !busy) render(); return; }
   anyVideo = true;
   const title = pick.result?.title || (pick.frameId === 0 ? tab.title : '') || host;
-  const copyable = pick.result?.copyable;
+  // Only in the frame shown here: the check makes a trial copy of the video.
+  const copyable = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, frameIds: [pick.frameId] },
+    func: () => globalThis.tab2tvCopyable?.() ?? true,
+  }).then(([r]) => r?.result, () => true);
   const kind = copyable === null ? '' : copyable === false ? 'move' : 'copy';
   setStatus(kind, title);
   videoFound = !session && !!kind;

@@ -21,10 +21,10 @@ const messages = JSON.parse(readFileSync(new URL('../extension/_locales/en/messa
 const i18n = { getMessage: key => messages[key]?.message ?? '' };
 const ctx = vm.createContext({ chrome: { storage: { local: storageLocal }, i18n }, URL });
 vm.runInContext(readFileSync(new URL('../extension/settings.js', import.meta.url), 'utf8') +
-  '\n;globalThis.api = { tab2tvPickTarget, tab2tvSiteMatches, tab2tvNormalizeSite, tab2tvDisplayLabel, tab2tvSiteHostname, tab2tvIsUsableTarget, tab2tvMatchTarget, tab2tvIsOrphanTvTab, tab2tvMigrateSettings };', ctx);
+  '\n;globalThis.api = { tab2tvPickTarget, tab2tvSiteMatches, tab2tvNormalizeSite, tab2tvDisplayLabel, tab2tvSiteHostname, tab2tvIsUsableTarget, tab2tvMatchTarget, tab2tvIsOrphanTvTab, tab2tvMigrateSettings, tab2tvPipSize };', ctx);
 const { tab2tvPickTarget: pick, tab2tvSiteMatches: matches, tab2tvNormalizeSite: norm, tab2tvDisplayLabel: label,
   tab2tvSiteHostname: siteHost, tab2tvIsUsableTarget: usable, tab2tvMatchTarget: match,
-  tab2tvIsOrphanTvTab: orphan, tab2tvMigrateSettings: migrate } = ctx.api;
+  tab2tvIsOrphanTvTab: orphan, tab2tvMigrateSettings: migrate, tab2tvPipSize: pipSize } = ctx.api;
 
 let failed = 0;
 function eq(name, actual, expected) {
@@ -73,6 +73,11 @@ eq('empty', norm('   '), '');
 // Website of a frame (auto list is judged by the top-level site)
 eq('top frame: own host', siteHost(true, 'www.youtube.com', []), 'www.youtube.com');
 eq('embed: top-level site from ancestorOrigins', siteHost(false, 'www.youtube.com', ['https://news.example', 'https://www.spiegel.de']), 'www.spiegel.de');
+const area = { left: 0, top: 33, width: 1500, height: 900 };
+eq('pip size: 16:9, twice a fifth of the height', pipSize(area, 16 / 9), { width: 640, height: 360 });
+eq('pip size: portrait', pipSize(area, 9 / 16), { width: 203, height: 360 });
+eq('pip size: very wide, limited by the width', pipSize(area, 4), { width: 1200, height: 300 });
+eq('pip size: no metadata yet (0/0) → 16:9', pipSize(area, NaN), { width: 640, height: 360 });
 eq('embed: masked origin → unknown, not the embed host', siteHost(false, 'www.youtube.com', ['null']), null);
 eq('embed: no ancestorOrigins → unknown', siteHost(false, 'www.youtube.com', undefined), null);
 

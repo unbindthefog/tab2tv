@@ -9,9 +9,18 @@ function tab2tvT(key, subs) {
 
 // Fills elements marked data-i18n (text) and data-i18n-title (tooltip) on extension pages.
 function tab2tvLocalize(root = document) {
-  document.documentElement.lang = chrome.i18n.getUILanguage();
+  document.documentElement.lang = tab2tvT('langCode');   // of the texts, not of the browser
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = tab2tvT(el.dataset.i18n);
   for (const el of root.querySelectorAll('[data-i18n-title]')) el.title = tab2tvT(el.dataset.i18nTitle);
+}
+
+// Size of the PIP key's window: twice Chromium's own picture-in-picture window, which is a fifth of
+// the work area's height, in the video's shape. At most 80 % of its width. (Chromium itself limits
+// a window opened by a page to a quarter of the screen's area.)
+function tab2tvPipSize(workArea, aspect) {
+  if (!(aspect > 0 && Number.isFinite(aspect))) aspect = 16 / 9;
+  const width = Math.min(workArea.height * 0.4 * aspect, workArea.width * 0.8);
+  return { width: Math.round(width), height: Math.round(width / aspect) };
 }
 
 // Shared settings defaults, used by content script, background and options page.
